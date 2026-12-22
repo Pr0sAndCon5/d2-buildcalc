@@ -12,7 +12,8 @@ description: Destiny 2 build optimizer for any class, subclass or activity. Look
 - `calc.py find TERM [-A N] [--tab NAME]`: every Compendium row containing TERM, plus N continuation rows (default 1). Tabs: Weapon Perks, Armor Perks, Artifact Perks, Armor Mods, Arc, Solar, Void, Stasis, Strand, Prismatic, Exotic Class, Class Abilities, Exotic Weapons, Exotic Armors, Game Mechanics.
 - `calc.py sets [CLASS] [--trigger WORD]`: every armor set's 2- and 4-piece bonus with trigger tags (melee kill, powered melee, ability kill/damage, weapon kill, orb pickup, damage taken, super, finisher, explosive, ammo/reload, in combat), and, optionally, the pieces the player owns for CLASS (Titan, Hunter or Warlock; see *Owned gear* below, else skipped).
 - `calc.py score BUILD.json`: damage multiplier per damage instance (average at the stated uptimes and peak at full uptime) and total damage resist.
-- `calc.py selftest`.
+- `calc.py page BUILD.json... [-o FILE] [--title T]`: one standalone HTML page (no install, opens in any browser, can be hosted or shared) for players who want to see it, not read it. Fight sliders (kills per 10 s, enemies per pack, grenade interval, kills per orb, adds/majors/boss), uptime sliders for effects without a trigger, build A against build B with the difference, the fight played out as a timeline, and every effect's source. Default output `~/.destiny2/calc/page.html`. Offer it whenever you compare two or more builds.
+- `calc.py selftest` (with Node installed, it also checks that the page's engine gives the same numbers as `score`).
 
 ## Community sheets (weapon numbers; read the caveats)
 The Compendium has no base weapon damage per frame. `fetch --sheets` reads three public Google Sheets through Google's HTML view, the same way Clarity reads the Compendium, and `find` then searches them too (tab names prefixed `quantum:`, `stacking:`, `generator:`):
@@ -50,6 +51,8 @@ Store a player's build files in `~/.destiny2/calc/builds/` (data, never committe
   ]
 }
 ```
+- `trigger` (optional, used by `page`): when the effect is on during the simulated fight, instead of a fixed `uptime`. `{"on": "kill", "for": 6}` (seconds after each kill; also `grenade`, `orb`), `{"on": "near", "min": 3}` (that many enemies in the pack), `{"on": "combat", "after": 24}`, `{"on": "while", "effect": "Frost Armor x5"}` (only while another effect is on: use it for every buff that depends on another), plus `"not_vs": ["boss"]` where it can't apply. Each hit is scored with the effects on at that moment, so buffs that come up together count together. `score` ignores triggers and uses `uptime`.
+- `name` (optional): the build's label on the page. Instances may set `rate` (hits per kill, default 1) for damage that doesn't happen on every hit, e.g. an Elite-kill explosion at 0.1.
 - `bucket`: effects in the same bucket add; buckets multiply. Use `dr` for damage resist (combined as 1 − ∏(1 − value × uptime); a simplification: say so when DR matters).
 - `applies`: tags of the instances it boosts. `base` may be null when only the multiplier matters.
 - Every effect needs `src`; `score` lists the ones missing it.

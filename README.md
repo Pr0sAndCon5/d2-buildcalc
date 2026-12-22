@@ -3,6 +3,7 @@
 A Claude Code skill (also usable on its own) for optimizing Destiny 2 builds with real numbers.
 
 - `python calc.py fetch` downloads the **Destiny Data Compendium** (measured in-game values for abilities, supers, aspects, fragments, weapon and armor perks, exotics, artifact perks, armor mods, set bonuses and debuffs) from the daily JSON mirror published by the [Clarity](https://github.com/Database-Clarity) team.
+- `python calc.py page a.json b.json ...` writes one HTML page (no install needed) with sliders for the fight and each uptime, build A against build B, and a timeline of when each buff is up. The page's maths is checked against `score` by `selftest`.
 - `python calc.py fetch --sheets` also reads three community Google Sheets for weapon numbers ([Quantum Damage-ics](https://docs.google.com/spreadsheets/d/1x12Ar1-kHH2AzHY8Clkv-PIMxxDSZrIX3e4xiJuQ-uI), [Court's Damage Stacking guide](https://docs.google.com/spreadsheets/d/1i1KUwgVkd8qhwYj481gkV9sZNJQCE-C3Q-dpQutPCi4), [RokDC/Maeix Damage Generator](https://docs.google.com/spreadsheets/d/1rY_iChu08CVnIMfHliZQwup10-GnmPtEu5FG0DNy8VM)) through Google's public HTML view. They are volunteer projects that can lag patches or change layout; `find` prints each one's own version line.
 - `python calc.py find TERM` quotes every matching row, with its tab and row.
 - `python calc.py sets [CLASS] [--trigger WORD]` lists every armor set bonus, tagged by what triggers it (melee kill, ability kill, weapon kill, orb pickup, damage taken, ...).

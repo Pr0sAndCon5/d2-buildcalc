@@ -4,6 +4,7 @@
   calc.py find TERM [-A N] [--tab NAME]   search every Compendium tab and fetched sheet (N continuation rows, default 1)
   calc.py sets [CLASS] [--trigger WORD]   every armor set: 2/4-piece text, triggers, pieces owned (CLASS default Titan)
   calc.py score BUILD.json      damage multipliers per damage instance and damage resist, at stated uptimes
+  calc.py page BUILD.json... [-o FILE] [--title T]   one standalone HTML page: fight simulation, sliders, A against B
   calc.py selftest
 
 Data lives in ~/.destiny2/calc (never commit it). Owned pieces (optional) come from ~/.destiny2/items.csv; see SKILL.md.
@@ -219,6 +220,53 @@ def score_cmd(path):
         print("no source given: " + ", ".join(unsourced))
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def page(paths, out=None, title=None):
+    builds = []
+    for p in paths:
+        with open(p, encoding="utf-8") as h:
+            b = json.load(h)
+        builds.append({"name": b.get("name") or os.path.splitext(os.path.basename(p))[0].replace("_", " "), "build": b})
+    try:
+        at, _ = load()
+        foot = f"Values: Destiny Data Compendium via Clarity (data as of {at[:10]}) and the sources listed. "
+    except SystemExit:
+        foot = ""
+    foot += ("The fight is a simple model (a pack every 15 s, kills spread through it), and uptimes without a trigger are "
+             "estimates: use the page to rank builds, not as exact DPS. Made with d2-buildcalc.")
+    data = {"title": title or (builds[0]["name"] if len(builds) == 1 else "Build comparison"), "builds": builds, "foot": foot}
+    with open(os.path.join(HERE, "page.html"), encoding="utf-8") as h:
+        html_ = h.read()
+    with open(os.path.join(HERE, "engine.js"), encoding="utf-8") as h:
+        engine = h.read()
+    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")  # no </script> inside the page's script
+    html_ = html_.replace("/*ENGINE*/", engine, 1).replace("/*DATA*/", blob, 1)
+    out = out or os.path.join(DIR, "page.html")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as h:
+        h.write(html_)
+    print(f"page: {len(builds)} builds -> {out}")
+
+
+def engine_check(b):
+    """The page's engine must give calc.py score's numbers for a build with no triggers. Needs node; skipped without."""
+    import shutil, subprocess
+    node = shutil.which("node")
+    if not node:
+        return print("engine check skipped: node not found")
+    js = ("const {runBuild}=require(process.argv[1]);const r=runBuild(JSON.parse(process.argv[2]),"
+          "{seconds:60,kills:4,enemies:6,grenade:12,orbEvery:2,target:'add'},{});"
+          "console.log(JSON.stringify({inst:Object.fromEntries(Object.entries(r.inst).map(([k,v])=>[k,[v.avg,v.peak]])),dr:r.dr}))")
+    r = json.loads(subprocess.run([node, "-e", js, os.path.join(HERE, "engine.js"), json.dumps(b)],
+                                  capture_output=True, text=True, check=True).stdout)
+    res, dr = score(b)
+    for k, v in res.items():
+        assert abs(r["inst"][k][0] - v["avg"]) < 1e-3 and abs(r["inst"][k][1] - v["peak"]) < 1e-3, (k, r, v)
+    assert abs(r["dr"] - dr) < 1e-3, (r, dr)
+
+
 def selftest():
     b = {"instances": {"slam": {"base": 100, "tags": ["melee"]}, "ign": {"base": 100, "tags": ["ignition"]}},
          "effects": [{"name": "a", "bucket": "melee", "value": 0.5, "applies": ["melee"]},
@@ -226,6 +274,7 @@ def selftest():
                      {"name": "w", "bucket": "debuff", "value": 0.15, "uptime": 0.5, "applies": ["melee", "ignition"]},
                      {"name": "r1", "bucket": "dr", "value": 0.5}, {"name": "r2", "bucket": "dr", "value": 0.5}]}
     r, dr = score(b)
+    engine_check(b)
     assert r["slam"]["peak"] == 2.3 and r["slam"]["avg"] == round(2 * 1.075, 3), r  # same bucket adds: 2.0, not 2.25
     assert r["ign"]["avg"] == 1.075 and dr == 0.75, (r, dr)
     s = parse_sets([(1, "X /  / Raid | 2 Piece | P / On Melee Kill: boom"), (2, "4 Piece | Q / On Orb of Power pickup")])
@@ -248,6 +297,8 @@ def main(a):
         return sets_cmd(pos[1] if len(pos) > 1 else "Titan", flag("--trigger"))
     if cmd == "score" and len(pos) > 1:
         return score_cmd(pos[1])
+    if cmd == "page" and len(pos) > 1:
+        return page(pos[1:], flag("-o"), flag("--title"))
     if cmd == "selftest":
         return selftest()
     sys.exit(__doc__)
