@@ -1,20 +1,29 @@
 """Destiny 2 build calculator. Stdlib only.
 
-  calc.py fetch                 download the Data Compendium (Clarity's daily JSON mirror), render tabs to text
-  calc.py find TERM [-A N] [--tab NAME]   search every Compendium tab (N continuation rows after a hit, default 1)
+  calc.py fetch [--sheets]      download the Data Compendium (Clarity's daily JSON mirror); --sheets also the community sheets
+  calc.py find TERM [-A N] [--tab NAME]   search every Compendium tab and fetched sheet (N continuation rows, default 1)
   calc.py sets [CLASS] [--trigger WORD]   every armor set: 2/4-piece text, triggers, pieces owned (CLASS default Titan)
   calc.py score BUILD.json      damage multipliers per damage instance and damage resist, at stated uptimes
   calc.py selftest
 
 Data lives in ~/.destiny2/calc (never commit it). Owned pieces (optional) come from ~/.destiny2/items.csv; see SKILL.md.
 """
-import collections, csv, json, os, re, sys, urllib.request
+import collections, csv, html, json, os, re, sys, time, urllib.request
 
 ARCHETYPES = {"Brawler", "Bulwark", "Colossus", "Demolitionist", "Grenadier", "Gunner", "Paragon", "Powerhouse",
               "Reaver", "Siegebreaker", "Skirmisher", "Specialist"}
 HOME = os.path.join(os.path.expanduser("~"), ".destiny2")
 DIR = os.path.join(HOME, "calc")
 URL = "https://raw.githubusercontent.com/Database-Clarity/Compendium-data/HEAD/compendium.json"
+# Community Google Sheets read through Google's public HTML view (the way Clarity reads the Compendium).
+# Not maintained by us or by Bungie: each prints its own version line, and they lag patches. Weapon numbers live here.
+SHEETS = {
+    "quantum": ("1x12Ar1-kHH2AzHY8Clkv-PIMxxDSZrIX3e4xiJuQ-uI", "Quantum Damage-ics (raw weapon DPS by frame, boss targets)"),
+    "stacking": ("1i1KUwgVkd8qhwYj481gkV9sZNJQCE-C3Q-dpQutPCi4", "Court's Damage Stacking guide (buff categories and stacking)"),
+    "generator": ("1rY_iChu08CVnIMfHliZQwup10-GnmPtEu5FG0DNy8VM", "RokDC/Maeix Damage Generator (special and heavy weapons)"),
+}
+STAMP = re.compile(r"game version|^version:|last data change|up-to-date as of|retest", re.I)
+
 # Trigger words for armor sets, checked against the Compendium text (first match per word list wins nothing: all listed).
 TRIGGERS = {
     "melee kill": r"melee kill|melee final blow", "powered melee": r"powered melee",
@@ -53,11 +62,47 @@ def fetch():
         h.write(data)
     at, tabs = load()
     print(f"Compendium fetched (data as of {at}): " + ", ".join(f"{k} {len(v)}" for k, v in tabs.items()))
+    if "--sheets" in sys.argv:
+        fetch_sheets()
+
+
+def sheet_rows(page):
+    out = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S):
+        cells = [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", c)).split()) for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        cells = [c for c in cells if c]
+        if cells:
+            out.append((len(out) + 1, " | ".join(cells)))
+    return out
+
+
+def fetch_sheets():
+    get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read().decode("utf-8")
+    os.makedirs(os.path.join(DIR, "sheets"), exist_ok=True)
+    for key, (sid, label) in SHEETS.items():
+        base = f"https://docs.google.com/spreadsheets/d/{sid}/htmlview"
+        try:
+            tabs = {n.replace("\\/", "/"): g for n, g in re.findall(r'\{name: "([^"]*)", pageUrl: "[^"]*gid=(\d+)', get(base))}
+            data = {n: sheet_rows(get(f"{base}/sheet?headers=true&gid={g}")) for n, g in tabs.items()}
+        except Exception as e:  # a sheet made private or renamed must not stop the others
+            print(f"  {key}: failed ({e}); kept the old copy if any")
+            continue
+        stamp = [t for rows in data.values() for _, t in rows[:12] if STAMP.search(t)][:2]
+        with open(os.path.join(DIR, "sheets", key + ".json"), "w", encoding="utf-8") as h:
+            json.dump({"label": label, "url": base, "fetched": time.strftime("%Y-%m-%d"), "stamp": stamp, "tabs": data}, h)
+        print(f"  {key}: {label}: " + ", ".join(f"{n} {len(r)}" for n, r in data.items()) + f"\n    own version line: {stamp or 'none found'}")
 
 
 def find(term, after=1, only=None):
     at, tabs = load()
     rx = re.compile(re.escape(term), re.I)
+    sheets = []
+    sd = os.path.join(DIR, "sheets")
+    for f in sorted(os.listdir(sd)) if os.path.isdir(sd) else []:
+        with open(os.path.join(sd, f), encoding="utf-8") as h:
+            d = json.load(h)
+        sheets.append(d)
+        tabs.update({f"{f[:-5]}: {n}": r for n, r in d["tabs"].items()})
     for name, rows in tabs.items():
         if only and only.lower() not in name.lower():
             continue
@@ -67,6 +112,8 @@ def find(term, after=1, only=None):
                 for r2, t2 in rows[i + 1:i + 1 + after]:
                     print(f"    [r{r2}] {t2}")
     print(f"(Destiny Data Compendium via Clarity, data as of {at})")
+    for d in sheets:
+        print(f"({d['label']}, fetched {d['fetched']}; its own version line: {' / '.join(d['stamp'])[:160] or 'none'}; community data that can lag patches)")
 
 
 def parse_sets(rows):
@@ -183,6 +230,7 @@ def selftest():
     assert r["ign"]["avg"] == 1.075 and dr == 0.75, (r, dr)
     s = parse_sets([(1, "X /  / Raid | 2 Piece | P / On Melee Kill: boom"), (2, "4 Piece | Q / On Orb of Power pickup")])
     assert triggers(s["X"]["2"]) == ["melee kill"] and triggers(s["X"]["4"]) == ["orb pickup"], s
+    assert sheet_rows("<tr><th>1</th><td>Rapid-Fire</td><td></td><td>870 &amp; up</td></tr><tr><td> </td></tr>") == [(1, "Rapid-Fire | 870 & up")]
     print("selftest ok")
 
 

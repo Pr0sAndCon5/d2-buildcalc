@@ -8,11 +8,23 @@ description: Destiny 2 build optimizer for any class, subclass or activity. Look
 `calc.py` (Python 3, stdlib only) in this folder. Data is the **Destiny Data Compendium** (community spreadsheet of measured in-game values), mirrored daily as JSON by the Clarity team. Bungie's own item text (no numbers) is in the Destiny 2 manifest, e.g. via light.gg or any Bungie API tool.
 
 ## Commands
-- `calc.py fetch`: download the Compendium. Run it first, and again when the data is older than a week or a patch landed (`find` prints the data date).
+- `calc.py fetch [--sheets]`: download the Compendium. Run it first, and again when the data is older than a week or a patch landed (`find` prints the data date). `--sheets` also downloads the community sheets below.
 - `calc.py find TERM [-A N] [--tab NAME]`: every Compendium row containing TERM, plus N continuation rows (default 1). Tabs: Weapon Perks, Armor Perks, Artifact Perks, Armor Mods, Arc, Solar, Void, Stasis, Strand, Prismatic, Exotic Class, Class Abilities, Exotic Weapons, Exotic Armors, Game Mechanics.
 - `calc.py sets [CLASS] [--trigger WORD]`: every armor set's 2- and 4-piece bonus with trigger tags (melee kill, powered melee, ability kill/damage, weapon kill, orb pickup, damage taken, super, finisher, explosive, ammo/reload, in combat), and, optionally, the pieces the player owns for CLASS (Titan, Hunter or Warlock; see *Owned gear* below, else skipped).
 - `calc.py score BUILD.json`: damage multiplier per damage instance (average at the stated uptimes and peak at full uptime) and total damage resist.
 - `calc.py selftest`.
+
+## Community sheets (weapon numbers; read the caveats)
+The Compendium has no base weapon damage per frame. `fetch --sheets` reads three public Google Sheets through Google's HTML view, the same way Clarity reads the Compendium, and `find` then searches them too (tab names prefixed `quantum:`, `stacking:`, `generator:`):
+- **Quantum Damage-ics**: raw weapon DPS per frame and exotic against boss targets (burst, sustained, total damage). Its own assumptions (Backup Mag, reload buffs, no weaken unless noted) are on its Home tab: quote them with any number.
+- **Court's Damage Stacking guide**: buff and debuff categories, which ones stack, values and durations, PvE and PvP.
+- **RokDC/Maeix Damage Generator**: special and heavy weapon database. Its own page said in December 2026 that every weapon still needed retesting after The Edge of Fate: treat its numbers as pre-Edge of Fate.
+
+Caveats, every time you use them:
+- They are volunteer projects, not Bungie data and not ours. They lag patches. `find` prints each sheet's own version line ("Game version: … 9.7.0.1", "Last Data Change: …"): compare it with the current patch and say how old the number is.
+- Owners can rename tabs, move columns or make a sheet private at any time. `fetch` keeps the old copy when one fails and says so; a tab that comes back empty usually means the layout changed.
+- Cells are flattened to `a | b | c` rows: read the header row (often a few rows above the hit, use `-A` or a broader term) before quoting a column.
+- Credit the sheet by name when quoting it.
 
 ## How to optimize a build
 1. **Pin down the kill pattern first.** What deals the damage (weapons, an ability, a super) decides which triggers ever fire. A set bonus that triggers on weapon kills does little in a build that kills with abilities. Tag every option with `sets --trigger` and drop the ones whose trigger the build rarely hits.
